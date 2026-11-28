@@ -21,7 +21,7 @@ Nothing to sign in to. The demo page drives a labelled demo account on Base Sepo
 
 ## 3. Check it is real (30 seconds)
 
-- **https://spillway-phi.vercel.app/latency**: every loop measured on chain, the distribution, and the race experiment (a competitor landing 1.6 s or more after a repayment lost the cash to the queue 22 of 24 times).
+- [spillway-phi.vercel.app/latency](https://spillway-phi.vercel.app/latency): every loop measured on chain, the distribution, and the race experiment (a competitor landing 1.6 s or more after a repayment lost the cash to the queue 22 of 24 times).
 - The loop record is in contract storage, readable with no key:
 
   ```bash

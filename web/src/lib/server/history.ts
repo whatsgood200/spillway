@@ -87,7 +87,12 @@ const loopStore: HistoryLoop[] = [];
 const txCache = new Map<string, string | null>();
 const reactiveByOrigin = new Map<string, string>();
 let lasnaNotBefore = 0;
-let lasnaScannedTo = LASNA_DEPLOY_BLOCK;
+/** The Lasna block range already searched for reactive transactions; null until the first search. */
+let lasnaScanned: { low: number; high: number } | null = null;
+/** Lasna's RPC refuses eth_getLogs over more than 30,000 blocks. */
+const LASNA_WINDOW = 29_000;
+/** Windows searched backwards per refresh: the newest loops first, older ones over the next refreshes. */
+const LASNA_WINDOWS_PER_REFRESH = 6;
 let cached: { at: number; value: History } | null = null;
 let inFlight: Promise<History> | null = null;
 
@@ -162,35 +167,64 @@ async function refreshRequests(): Promise<HistoryRequest[]> {
   return [...finalRequests.values(), ...open].sort((a, b) => a.id - b.id);
 }
 
-/** Reactive transactions on Lasna, matched to loops by the origin transaction hash they carry. */
+async function lasna<T>(method: string, params: unknown[]): Promise<T> {
+  const response = await fetch(LASNA_RPC, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    cache: "no-store",
+    signal: AbortSignal.timeout(12_000),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  const body = (await response.json()) as { result?: T; error?: { message: string } };
+  if (body.error || body.result === undefined) throw new Error(body.error?.message ?? `${method} returned nothing`);
+  return body.result;
+}
+
+type LasnaLog = { data: Hex; topics: Hex[]; transactionHash: string; blockNumber: Hex };
+
+/** Reactor logs in one window of Lasna blocks; the RPC caps a window at 30,000 blocks. */
+async function reactorLogs(from: number, to: number) {
+  const logs = await lasna<LasnaLog[]>("eth_getLogs", [{ address: ADDRESSES.reactor, fromBlock: `0x${from.toString(16)}`, toBlock: `0x${to.toString(16)}` }]);
+  for (const log of logs) {
+    try {
+      const decoded = decodeEventLog({ abi: reactorAbi, data: log.data, topics: log.topics as [Hex, ...Hex[]] });
+      const origin = `0x${decoded.args.originTxHash.toString(16).padStart(64, "0")}`;
+      const block = Number(BigInt(log.blockNumber));
+      // The first request for an origin event is the one that started the loop; keep the earliest block.
+      const known = reactiveByOrigin.get(origin);
+      if (!known || block < (reactiveBlock.get(origin) ?? Infinity)) {
+        reactiveByOrigin.set(origin, log.transactionHash);
+        reactiveBlock.set(origin, block);
+      }
+    } catch {
+      // Not a CallbackRequested log.
+    }
+  }
+}
+const reactiveBlock = new Map<string, number>();
+
+/**
+ * Reactive transactions on Lasna, matched to loops by the origin transaction hash they carry. New blocks are
+ * searched every refresh; history is searched backwards a few windows at a time, newest first, so a loop a judge
+ * has just made shows its reactive transaction within seconds even on a freshly started server.
+ */
 async function refreshReactive() {
   if (Date.now() < lasnaNotBefore) return;
   lasnaNotBefore = Date.now() + LASNA_EVERY_MS;
   try {
-    const response = await fetch(LASNA_RPC, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      cache: "no-store",
-      signal: AbortSignal.timeout(12_000),
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "eth_getLogs",
-        params: [{ address: ADDRESSES.reactor, fromBlock: `0x${lasnaScannedTo.toString(16)}`, toBlock: "latest" }],
-      }),
-    });
-    const body = (await response.json()) as { result?: { data: Hex; topics: Hex[]; transactionHash: string; blockNumber: Hex }[] };
-    for (const log of body.result ?? []) {
-      try {
-        const decoded = decodeEventLog({ abi: reactorAbi, data: log.data, topics: log.topics as [Hex, ...Hex[]] });
-        const origin = `0x${decoded.args.originTxHash.toString(16).padStart(64, "0")}`;
-        // The first request for an origin event is the one that started the loop.
-        if (!reactiveByOrigin.has(origin)) reactiveByOrigin.set(origin, log.transactionHash);
-        lasnaScannedTo = Math.max(lasnaScannedTo, Number(BigInt(log.blockNumber)));
-      } catch {
-        // Not a CallbackRequested log.
-      }
+    const head = Number(BigInt(await lasna<Hex>("eth_blockNumber", [])));
+    const windows: [number, number][] = [];
+    if (!lasnaScanned) lasnaScanned = { low: head + 1, high: head };
+    for (let from = lasnaScanned.high + 1; from <= head; from += LASNA_WINDOW) windows.push([from, Math.min(head, from + LASNA_WINDOW - 1)]);
+    let low = lasnaScanned.low;
+    for (let i = 0; i < LASNA_WINDOWS_PER_REFRESH && low > LASNA_DEPLOY_BLOCK; i++) {
+      const from = Math.max(LASNA_DEPLOY_BLOCK, low - LASNA_WINDOW);
+      windows.push([from, low - 1]);
+      low = from;
     }
+    await Promise.all(windows.map(([from, to]) => reactorLogs(from, to)));
+    // Only widen the searched range once every window in it has answered.
+    lasnaScanned = { low, high: head };
   } catch (cause) {
     // Lasna being unreachable must not take the page down; a loop still shows without its reactive link.
     console.warn("lasna lookup skipped", cause instanceof Error ? cause.message : cause);

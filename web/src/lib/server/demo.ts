@@ -155,12 +155,17 @@ export function demoQueueWithdrawal(amount: bigint) {
     await checkCap("queue");
     const { account } = wallet();
     const balance = await publicClient.readContract({ address: ADDRESSES.usdc, abi: erc20Abi, functionName: "balanceOf", args: [account.address] });
-    if (balance < amount) throw new DemoError("The demo account is out of test USDC. It needs a top-up.", 503);
+    // One micro-USDC over the amount: the vault rounds down on deposit and again on redeem, so depositing exactly
+    // 2 USDC and redeeming it would queue 1.999999. With the extra unit, exactly the shares worth `amount` are redeemed.
+    const deposited = amount + 1n;
+    if (balance < deposited) throw new DemoError("The demo account is out of test USDC. It needs a top-up.", 503);
 
-    await approveIfNeeded(ADDRESSES.usdc, ADDRESSES.vault, amount);
-    const deposit = await send({ address: ADDRESSES.vault, abi: vaultAbi, functionName: "deposit", args: [amount, account.address], account, chain: baseSepolia });
+    await approveIfNeeded(ADDRESSES.usdc, ADDRESSES.vault, deposited);
+    const deposit = await send({ address: ADDRESSES.vault, abi: vaultAbi, functionName: "deposit", args: [deposited, account.address], account, chain: baseSepolia });
     const borrowTx = await borrowAll();
-    const shares = await publicClient.readContract({ address: ADDRESSES.vault, abi: vaultAbi, functionName: "balanceOf", args: [account.address] });
+    const held = await publicClient.readContract({ address: ADDRESSES.vault, abi: vaultAbi, functionName: "balanceOf", args: [account.address] });
+    const exact = await publicClient.readContract({ address: ADDRESSES.vault, abi: vaultAbi, functionName: "previewWithdraw", args: [amount] });
+    const shares = exact < held ? exact : held;
     const request = await send({ address: ADDRESSES.vault, abi: vaultAbi, functionName: "requestRedeem", args: [shares, account.address], account, chain: baseSepolia });
 
     let requestId: number | null = null;

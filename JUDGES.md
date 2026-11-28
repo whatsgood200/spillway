@@ -4,6 +4,8 @@ Spillway is a withdrawal queue for a fully lent-out lending vault that pays wait
 
 **Open:** https://spillway-phi.vercel.app/demo (phone or desktop)
 
+**Rather watch first?** The 2:49 demo video: https://youtu.be/Yv0qWEDAaYY
+
 ## 1. Get in (no wallet, no gas)
 
 Nothing to sign in to. The demo page drives a labelled demo account on Base Sepolia from the server, so every button below makes real transactions without a wallet.

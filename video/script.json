@@ -44,12 +44,16 @@
       "type": "scene",
       "lines": [
         {
-          "say": "Spillway puts lenders in line, and the line pays itself.",
-          "caption": "Spillway puts lenders in line, and the line pays itself."
+          "say": "Spillway gives a lender stuck in a full vault two ways out.",
+          "caption": "Spillway gives a lender stuck in a full vault two ways out."
         },
         {
-          "say": "The moment a borrower repays, a Reactive contract pays everyone waiting, in order, in about one and a half seconds.",
-          "caption": "The moment a borrower repays, a Reactive contract pays everyone waiting, in order, in about 1.5 seconds."
+          "say": "Sell your place in line for cash now, at a fee you see first.",
+          "caption": "Sell your place in line for cash now, at a fee you see first."
+        },
+        {
+          "say": "Or wait, and the line pays itself: a Reactive contract pays everyone in order, about one and a half seconds after a borrower repays.",
+          "caption": "Or wait, and the line pays itself: a Reactive contract pays everyone in order, about 1.5 seconds after a borrower repays."
         }
       ]
     },
